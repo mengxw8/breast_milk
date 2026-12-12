@@ -177,35 +177,7 @@ class _DeadlineMetrics extends StatelessWidget {
       ('一个月内最终过期', metric(expiring)),
       ('已过期未处理', metric(overdue)),
     ];
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: metrics.length,
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 220,
-        mainAxisExtent: 88,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-      ),
-      itemBuilder: (context, index) {
-        final item = metrics[index];
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(item.$1, maxLines: 1, overflow: TextOverflow.ellipsis),
-                const Spacer(),
-                Text(
-                  '${item.$2.bagCount} 袋 · ${formatStatisticsMilkAmount(item.$2.totalMl)}',
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+    return _StatisticsCards(metrics);
   }
 }
 
@@ -224,33 +196,56 @@ class _MetricGrid extends StatelessWidget {
       (label: '已出库', value: summary.checkedOut),
       (label: '已丢弃', value: summary.discarded),
     ];
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: metrics.length,
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 180,
-        mainAxisExtent: 88,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-      ),
-      itemBuilder: (context, index) {
-        final metric = metrics[index];
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(metric.label),
-                const Spacer(),
-                Text(
-                  '${metric.value.bagCount} 袋 · ${formatStatisticsMilkAmount(metric.value.totalMl)}',
-                  style: Theme.of(context).textTheme.titleMedium,
+    return _StatisticsCards([for (final m in metrics) (m.label, m.value)]);
+  }
+}
+
+class _StatisticsCards extends StatelessWidget {
+  const _StatisticsCards(this.metrics);
+  final List<(String, InventoryMetric)> metrics;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = 12.0;
+        final columns =
+            ((constraints.maxWidth + gap) / (164 * scale.clamp(1, 3)))
+                .floor()
+                .clamp(1, 4);
+        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final (label, metric) in metrics)
+              SizedBox(
+                width: width,
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label),
+                        const SizedBox(height: 8),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '${metric.bagCount} 袋 · ${formatStatisticsMilkAmount(metric.totalMl)}',
+                            maxLines: 1,
+                            softWrap: false,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ],
-            ),
-          ),
+              ),
+          ],
         );
       },
     );

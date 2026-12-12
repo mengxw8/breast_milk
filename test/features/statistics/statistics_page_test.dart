@@ -13,6 +13,53 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('手机统计卡片最多两列，大袋数和奶量完整显示在一行', (tester) async {
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final now = DateTime.now().toUtc();
+    final record = await DriftMilkRepository(database).create(
+      CreateMilkRecordCommand(
+        storedAtUtc: now,
+        timezoneOffsetMinutes: 0,
+        amountMl: 12345,
+        storageMode: MilkStorageMode.refrigerated,
+        createdAtUtc: now,
+      ),
+    );
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          statisticsRecordsProvider.overrideWith(
+            (ref) async => List.filled(100, record),
+          ),
+        ],
+        child: MaterialApp(theme: AppTheme.light, home: const StatisticsPage()),
+      ),
+    );
+    for (final width in [400.0, 360.0, 320.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 1600));
+      await tester.pumpAndSettle();
+      final first = tester.getTopLeft(find.text('可用')).dy;
+      expect(
+        tester.getTopLeft(find.text('解冻中')).dy,
+        width == 320 ? greaterThan(first) : equals(first),
+      );
+      expect(tester.getTopLeft(find.text('冷冻')).dy, greaterThan(first));
+      final values = find.text('100 袋 · 1234.50 L');
+      expect(values, findsAtLeastNWidgets(3));
+      for (final element in values.evaluate()) {
+        final value = find.byElementPredicate((e) => e == element);
+        expect(tester.widget<Text>(value).softWrap, isFalse);
+        final card = tester.getRect(
+          find.ancestor(of: value, matching: find.byType(Card)).first,
+        );
+        expect(tester.getTopRight(value).dx, lessThanOrEqualTo(card.right));
+      }
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('切回已缓存的统计页自动刷新入库和出库图表，无需下拉', (tester) async {
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(database.close);
