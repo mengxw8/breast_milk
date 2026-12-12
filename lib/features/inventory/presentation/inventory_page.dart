@@ -6,6 +6,7 @@ import 'package:breast_milk/domain/models/milk_record.dart';
 import 'package:breast_milk/domain/models/milk_status_event.dart';
 import 'package:breast_milk/domain/repositories/milk_repository.dart';
 import 'package:breast_milk/shared/widgets/app_empty_state.dart';
+import 'package:breast_milk/shared/widgets/checkout_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -178,7 +179,7 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _RecordDetails(
+      builder: (sheetContext) => _RecordDetails(
         record: record,
         statusLabel: _statusLabel,
         events: ref.read(milkRepositoryProvider).eventsFor(record.id),
@@ -187,6 +188,19 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
           await _reprintRecord(record);
         },
         onAction: (action) async {
+          int? amount;
+          if (action == MilkAction.partialCheckOut) {
+            amount = await showCheckoutDialog(
+              context,
+              record,
+              allowPartial: true,
+            );
+            if (amount == null || !mounted || !sheetContext.mounted) return;
+            if (amount == record.amountMl) {
+              action = MilkAction.checkOut;
+              amount = null;
+            }
+          }
           Navigator.pop(context);
           try {
             await ref
@@ -195,6 +209,8 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
                   TransitionMilkRecordCommand(
                     id: record.id,
                     action: action,
+                    amountMl: amount,
+                    expectedAmountMl: record.amountMl,
                     occurredAtUtc: DateTime.now().toUtc(),
                   ),
                 );
@@ -480,12 +496,34 @@ class _RecordDetails extends ConsumerWidget {
         ),
       );
     }
+    if (effectiveStatus == MilkStatus.frozenInStock ||
+        effectiveStatus == MilkStatus.thawing) {
+      actions.add(
+        OutlinedButton.icon(
+          onPressed: () => onAction(MilkAction.refrigerate),
+          icon: const Icon(Icons.kitchen_outlined),
+          label: const Text('转冷藏'),
+        ),
+      );
+    }
+    if (effectiveStatus == MilkStatus.refrigeratedInStock &&
+        record.amountMl > 1) {
+      actions.add(
+        OutlinedButton.icon(
+          onPressed: () => onAction(MilkAction.partialCheckOut),
+          icon: const Icon(Icons.water_drop_outlined),
+          label: const Text('部分出库'),
+        ),
+      );
+    }
     if (effectiveStatus.isActive) {
       actions.add(
         FilledButton.icon(
           onPressed: () => onAction(MilkAction.checkOut),
           icon: const Icon(Icons.output_rounded),
-          label: const Text('整袋出库'),
+          label: Text(
+            effectiveStatus == MilkStatus.refrigeratedInStock ? '全部出库' : '整袋出库',
+          ),
         ),
       );
     }
@@ -543,7 +581,12 @@ class _RecordDetails extends ConsumerWidget {
                         (event) => ListTile(
                           dense: true,
                           leading: const Icon(Icons.circle, size: 10),
-                          title: Text(_eventLabel(event.type)),
+                          title: Text(
+                            event.type ==
+                                    MilkStatusEventType.partiallyCheckedOut
+                                ? '部分出库 ${event.metadata["amountMl"]} mL'
+                                : _eventLabel(event.type),
+                          ),
                           subtitle: Text(
                             DateFormat('yyyy年M月d日 HH:mm')
                                 .format(event.occurredAtUtc.toLocal()),
@@ -571,6 +614,8 @@ class _RecordDetails extends ConsumerWidget {
 }
 
 String _eventLabel(MilkStatusEventType type) => switch (type) {
+  MilkStatusEventType.partiallyCheckedOut => '部分出库',
+  MilkStatusEventType.refrigerated => '转冷藏',
   MilkStatusEventType.created => '创建记录',
   MilkStatusEventType.thawingStarted => '开始解冻',
   MilkStatusEventType.checkedOut => '整袋出库',

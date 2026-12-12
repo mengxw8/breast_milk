@@ -154,6 +154,9 @@ void main() {
   test('未到期时除明确列出的转换外均禁止', () {
     const allowedPairs = {
       'frozenInStock:startThawing',
+      'frozenInStock:refrigerate',
+      'thawing:refrigerate',
+      'refrigeratedInStock:partialCheckOut',
       'frozenInStock:checkOut',
       'refrigeratedInStock:checkOut',
       'thawing:checkOut',

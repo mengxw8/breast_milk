@@ -10,6 +10,7 @@ import 'package:breast_milk/domain/repositories/milk_repository.dart';
 
 import 'dart:async';
 
+import 'package:breast_milk/shared/widgets/checkout_dialog.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
@@ -279,31 +280,26 @@ class _ScannerPageState extends ConsumerState<ScannerPage>
   }
 
   Future<void> _confirmCheckout(MilkRecord record) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('确认整袋出库'),
-        content: Text('${record.amountMl} mL\n编号：${record.id}'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('确认出库'),
-          ),
-        ],
-      ),
+    final amount = await showCheckoutDialog(
+      context,
+      record,
+      allowPartial:
+          record.status == MilkStatus.refrigeratedInStock &&
+          record.amountMl > 1,
     );
-    if (confirmed != true || !mounted) return;
+    if (amount == null || !mounted) return;
+    final partial = amount < record.amountMl;
     try {
       await ref
           .read(milkRepositoryProvider)
           .transition(
             TransitionMilkRecordCommand(
               id: record.id,
-              action: MilkAction.checkOut,
+              action: partial
+                  ? MilkAction.partialCheckOut
+                  : MilkAction.checkOut,
+              amountMl: partial ? amount : null,
+              expectedAmountMl: record.amountMl,
               occurredAtUtc: DateTime.now().toUtc(),
             ),
           );
@@ -314,7 +310,9 @@ class _ScannerPageState extends ConsumerState<ScannerPage>
       if (mounted) {
         setState(() {
           _expiredAlert = false;
-          _message = '已出库 ${record.id}';
+          _message = partial
+              ? '已出库 $amount mL，剩余 ${record.amountMl - amount} mL'
+              : '已出库 ${record.id}';
         });
       }
     } on MilkRepositoryFailure catch (error) {

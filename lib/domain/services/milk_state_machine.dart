@@ -27,6 +27,13 @@ class MilkStateMachine {
     }
 
     final target = switch ((currentStatus, action)) {
+      (
+        MilkStatus.frozenInStock || MilkStatus.thawing,
+        MilkAction.refrigerate,
+      ) =>
+        MilkStatus.refrigeratedInStock,
+      (MilkStatus.refrigeratedInStock, MilkAction.partialCheckOut) =>
+        MilkStatus.refrigeratedInStock,
       (MilkStatus.frozenInStock, MilkAction.startThawing) => MilkStatus.thawing,
       (
         MilkStatus.frozenInStock ||
@@ -65,6 +72,8 @@ class MilkStateMachine {
   }
 
   MilkStatusEventType _eventType(MilkAction action) => switch (action) {
+    MilkAction.refrigerate => MilkStatusEventType.refrigerated,
+    MilkAction.partialCheckOut => MilkStatusEventType.partiallyCheckedOut,
     MilkAction.startThawing => MilkStatusEventType.thawingStarted,
     MilkAction.checkOut => MilkStatusEventType.checkedOut,
     MilkAction.markExpired => MilkStatusEventType.expired,

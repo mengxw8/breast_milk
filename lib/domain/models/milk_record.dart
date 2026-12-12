@@ -6,6 +6,7 @@ class MilkRecord {
     required this.storedAtUtc,
     required this.timezoneOffsetMinutes,
     required this.amountMl,
+    this.partialCheckouts = const [],
     required this.storageMode,
     required this.status,
     required this.expiresAtUtc,
@@ -35,6 +36,9 @@ class MilkRecord {
   final DateTime storedAtUtc;
   final int timezoneOffsetMinutes;
   final int amountMl;
+  final List<({DateTime atUtc, int amountMl})> partialCheckouts;
+  int get originalAmountMl =>
+      partialCheckouts.fold<int>(amountMl, (sum, part) => sum + part.amountMl);
   final MilkStorageMode storageMode;
   final List<String> foodTagIds;
   final String foodNotes;

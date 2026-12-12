@@ -159,7 +159,7 @@ void main() {
     expect(saved?.status, MilkStatus.refrigeratedInStock);
   });
 
-  testWidgets('未过期奶仍进入普通出库确认', (tester) async {
+  testWidgets('冷藏奶可选择全部出库或输入部分出库量', (tester) async {
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     final repository = DriftMilkRepository(database);
     final now = DateTime.now().toUtc();
@@ -199,8 +199,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('该袋已过期'), findsNothing);
-    expect(find.text('确认整袋出库'), findsOneWidget);
-    expect(find.text('确认出库'), findsOneWidget);
+    expect(find.text('全部出库'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '40');
+    await tester.pumpAndSettle();
+    expect(find.text('出库后剩余 80 mL'), findsOneWidget);
+    await tester.tap(find.text('确认出库'));
+    await tester.pumpAndSettle();
+    expect((await repository.findById(record.id))!.amountMl, 80);
   });
 }
 

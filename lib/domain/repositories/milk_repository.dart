@@ -85,8 +85,12 @@ class TransitionMilkRecordCommand {
     required this.id,
     required this.action,
     required this.occurredAtUtc,
+    this.amountMl,
+    this.expectedAmountMl,
   });
 
+  final int? amountMl;
+  final int? expectedAmountMl;
   final String id;
   final MilkAction action;
   final DateTime occurredAtUtc;

@@ -28,7 +28,7 @@ class WeeklyMilkFlow {
 ///
 /// Intake uses each record's storage timezone. Checkout uses
 /// [checkoutOffsetMinutes], the same offset used to display checkout time.
-/// Only bags still checked out count as outbound volume.
+/// Partial withdrawals count on their own dates, even after a final checkout.
 class WeeklyMilkFlowCalculator {
   const WeeklyMilkFlowCalculator();
 
@@ -50,7 +50,13 @@ class WeeklyMilkFlowCalculator {
         record.timezoneOffsetMinutes,
       );
       if (_contains(storedDay, start, end)) {
-        intake[storedDay] = (intake[storedDay] ?? 0) + record.amountMl;
+        intake[storedDay] = (intake[storedDay] ?? 0) + record.originalAmountMl;
+      }
+      for (final part in record.partialCheckouts) {
+        final day = _calendarDay(part.atUtc, checkoutOffsetMinutes);
+        if (_contains(day, start, end)) {
+          checkout[day] = (checkout[day] ?? 0) + part.amountMl;
+        }
       }
 
       final checkedOutAt = record.checkedOutAtUtc;

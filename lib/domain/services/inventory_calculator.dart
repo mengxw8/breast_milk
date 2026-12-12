@@ -24,6 +24,13 @@ class InventoryCalculator {
 
     for (final record in records) {
       final effectiveStatus = record.effectiveStatusAt(nowUtc);
+      if (record.partialCheckouts.isNotEmpty) {
+        checkedOut = InventoryMetric(
+          bagCount: checkedOut.bagCount,
+          totalMl:
+              checkedOut.totalMl + record.originalAmountMl - record.amountMl,
+        );
+      }
 
       switch (effectiveStatus) {
         case MilkStatus.frozenInStock:

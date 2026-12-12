@@ -165,8 +165,9 @@ class DriftMilkRepository implements MilkRepository {
 
     return database.transaction(() async {
       final current = await _findRowRequired(command.id);
-      if (current.status != MilkStatus.frozenInStock &&
-          current.status != MilkStatus.refrigeratedInStock) {
+      if (current.thawStartedAtUtc != null ||
+          (current.status != MilkStatus.frozenInStock &&
+              current.status != MilkStatus.refrigeratedInStock)) {
         throw const MilkRepositoryFailure('edit_not_allowed');
       }
       final policy = ExpiryPolicy.fromSettings(
@@ -218,6 +219,16 @@ class DriftMilkRepository implements MilkRepository {
     return database.transaction(() async {
       final current = await _findRowRequired(command.id);
       MilkStatus? restoreStatus;
+      final amount = command.amountMl;
+      if (command.expectedAmountMl != null &&
+          command.expectedAmountMl != current.amountMl) {
+        throw const MilkRepositoryFailure('amount_changed');
+      }
+      if (command.action == MilkAction.partialCheckOut
+          ? amount == null || amount <= 0 || amount >= current.amountMl
+          : amount != null) {
+        throw const MilkRepositoryFailure('invalid_amount');
+      }
       if (command.action == MilkAction.undoCheckOut) {
         restoreStatus = await _checkoutOrigin(command.id);
       }
@@ -233,7 +244,7 @@ class DriftMilkRepository implements MilkRepository {
       } on MilkTransitionFailure catch (error) {
         throw MilkRepositoryFailure(error.code);
       }
-      final update = _transitionUpdate(current, transition);
+      final update = _transitionUpdate(current, transition, amount);
       await (database.update(
         database.milkRecords,
       )..where((table) => table.id.equals(command.id))).write(update);
@@ -243,9 +254,11 @@ class DriftMilkRepository implements MilkRepository {
         occurredAtUtc: command.occurredAtUtc,
         from: transition.from,
         to: transition.to,
-        metadata: command.action == MilkAction.checkOut
-            ? {'restoreStatus': current.status.name}
-            : const {},
+        metadata: {
+          if (command.action == MilkAction.checkOut)
+            'restoreStatus': current.status.name,
+          'amountMl': ?amount,
+        },
       );
       return _findRequired(command.id);
     });
@@ -434,7 +447,26 @@ class DriftMilkRepository implements MilkRepository {
   Future<List<domain.MilkRecord>> _mapRecords(List<MilkRecordRow> rows) async {
     if (rows.isEmpty) return const [];
     final ids = rows.map((row) => row.id).toSet();
-    final links = await database.select(database.milkFoodTags).get();
+    final links = await (database.select(
+      database.milkFoodTags,
+    )..where((t) => t.milkId.isIn(ids))).get();
+    final events =
+        await (database.select(database.milkStatusEvents)..where(
+              (t) =>
+                  t.type.equalsValue(MilkStatusEventType.partiallyCheckedOut) &
+                  t.milkId.isIn(ids),
+            ))
+            .get();
+    final parts = <String, List<({DateTime atUtc, int amountMl})>>{};
+    for (final event in events) {
+      final amount = _mapEvent(event).metadata['amountMl'];
+      if (amount is int && amount > 0) {
+        (parts[event.milkId] ??= []).add((
+          atUtc: event.occurredAtUtc.toUtc(),
+          amountMl: amount,
+        ));
+      }
+    }
     final tags = <String, List<String>>{};
     for (final link in links) {
       if (ids.contains(link.milkId)) {
@@ -442,26 +474,30 @@ class DriftMilkRepository implements MilkRepository {
       }
     }
     return rows
-        .map((row) => _recordFromRow(row, tags[row.id] ?? const []))
+        .map(
+          (row) => _recordFromRow(
+            row,
+            tags[row.id] ?? const [],
+            parts[row.id] ?? const [],
+          ),
+        )
         .toList();
   }
 
-  Future<domain.MilkRecord> _mapRecord(MilkRecordRow row) async {
-    final links = await (database.select(
-      database.milkFoodTags,
-    )..where((table) => table.milkId.equals(row.id))).get();
-    return _recordFromRow(
-      row,
-      links.map((link) => link.foodTagId).toList(growable: false),
-    );
-  }
+  Future<domain.MilkRecord> _mapRecord(MilkRecordRow row) async =>
+      (await _mapRecords([row])).single;
 
-  domain.MilkRecord _recordFromRow(MilkRecordRow row, List<String> foodTagIds) {
+  domain.MilkRecord _recordFromRow(
+    MilkRecordRow row,
+    List<String> foodTagIds,
+    List<({DateTime atUtc, int amountMl})> parts,
+  ) {
     return domain.MilkRecord(
       id: row.id,
       storedAtUtc: row.storedAtUtc.toUtc(),
       timezoneOffsetMinutes: row.timezoneOffsetMinutes,
       amountMl: row.amountMl,
+      partialCheckouts: parts,
       storageMode: row.storageMode,
       foodTagIds: foodTagIds,
       foodNotes: row.foodNotes,
@@ -614,9 +650,31 @@ class DriftMilkRepository implements MilkRepository {
   MilkRecordsCompanion _transitionUpdate(
     MilkRecordRow current,
     MilkTransition transition,
+    int? amount,
   ) {
     final at = transition.occurredAtUtc;
+    final printStatus = current.printStatus == PrintStatus.printed
+        ? PrintStatus.needsUpdate
+        : current.printStatus;
     return switch (transition.action) {
+      MilkAction.partialCheckOut => MilkRecordsCompanion(
+        amountMl: Value(current.amountMl - amount!),
+        printStatus: Value(printStatus),
+        updatedAtUtc: Value(at),
+      ),
+      MilkAction.refrigerate => MilkRecordsCompanion(
+        storageMode: const Value(MilkStorageMode.refrigerated),
+        status: Value(transition.to),
+        bestUseAtUtc: const Value(null),
+        thawStartedAtUtc: Value(current.thawStartedAtUtc ?? at),
+        expiresAtUtc: Value(
+          current.thawStartedAtUtc == null
+              ? expiryPolicy.forThawing(thawStartedAtUtc: at).expiresAtUtc
+              : current.expiresAtUtc,
+        ),
+        printStatus: Value(printStatus),
+        updatedAtUtc: Value(at),
+      ),
       MilkAction.startThawing => MilkRecordsCompanion(
         status: Value(transition.to),
         bestUseAtUtc: const Value(null),

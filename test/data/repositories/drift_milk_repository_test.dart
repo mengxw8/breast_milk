@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:breast_milk/domain/services/inventory_calculator.dart';
+import 'package:breast_milk/domain/services/weekly_milk_flow.dart';
+
 import 'package:breast_milk/data/database/app_database.dart';
 import 'package:breast_milk/data/repositories/drift_milk_repository.dart';
 import 'package:breast_milk/domain/models/milk_enums.dart';
@@ -10,6 +13,88 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   late AppDatabase database;
   late DriftMilkRepository repository;
+
+  test('转冷藏后连续部分出库，整袋撤销只恢复余量', () async {
+    final now = DateTime.utc(2026, 10, 10, 23);
+    final bag = await repository.create(
+      _createCommand(storedAtUtc: now, createdAtUtc: now),
+    );
+    act(MilkAction action, {int? amount, int hours = 0}) =>
+        repository.transition(
+          TransitionMilkRecordCommand(
+            id: bag.id,
+            action: action,
+            amountMl: amount,
+            occurredAtUtc: now.add(Duration(hours: hours)),
+          ),
+        );
+    await expectLater(
+      act(MilkAction.partialCheckOut, amount: 10),
+      throwsA(isA<MilkRepositoryFailure>()),
+    );
+    final cold = await act(MilkAction.refrigerate);
+    expect(cold.storageMode, MilkStorageMode.refrigerated);
+    expect(cold.expiresAtUtc, now.add(const Duration(hours: 24)));
+    for (final invalid in [0, -1, 120, 121]) {
+      await expectLater(
+        act(MilkAction.partialCheckOut, amount: invalid),
+        throwsA(isA<MilkRepositoryFailure>()),
+      );
+    }
+    await act(MilkAction.partialCheckOut, amount: 30);
+    await act(MilkAction.partialCheckOut, amount: 40, hours: 2);
+    final records = await repository.list(const MilkRecordFilter());
+    final summary = const InventoryCalculator().calculate(records, nowUtc: now);
+    expect(summary.refrigerated.totalMl, 50);
+    expect(summary.checkedOut.totalMl, 70);
+    final flow = const WeeklyMilkFlowCalculator().calculate(
+      records,
+      today: DateTime(2026, 10, 11),
+      checkoutOffsetMinutes: 0,
+    );
+    expect(flow.intakeMl, 120);
+    expect(flow.checkoutMl, 70);
+    expect(flow.days.last.checkoutMl, 40);
+    final out = await act(MilkAction.checkOut, hours: 3);
+    expect(out.status, MilkStatus.checkedOut);
+    expect(
+      const InventoryCalculator()
+          .calculate([out], nowUtc: now)
+          .checkedOut
+          .totalMl,
+      120,
+    );
+    final restored = await act(MilkAction.undoCheckOut, hours: 4);
+    expect(restored.status, MilkStatus.refrigeratedInStock);
+    expect(restored.amountMl, 50);
+    await expectLater(
+      act(MilkAction.partialCheckOut, amount: 10, hours: 24),
+      throwsA(isA<MilkRepositoryFailure>()),
+    );
+  });
+
+  test('解冻后转冷藏保留期限', () async {
+    final now = DateTime.utc(2026, 10, 10);
+    final bag = await repository.create(
+      _createCommand(storedAtUtc: now, createdAtUtc: now),
+    );
+    final thaw = await repository.transition(
+      TransitionMilkRecordCommand(
+        id: bag.id,
+        action: MilkAction.startThawing,
+        occurredAtUtc: now,
+      ),
+    );
+    final cold = await repository.transition(
+      TransitionMilkRecordCommand(
+        id: bag.id,
+        action: MilkAction.refrigerate,
+        occurredAtUtc: now.add(const Duration(hours: 2)),
+      ),
+    );
+    expect(cold.expiresAtUtc, thaw.expiresAtUtc);
+    expect(cold.status, MilkStatus.refrigeratedInStock);
+  });
 
   setUp(() {
     database = AppDatabase.forTesting(NativeDatabase.memory());
@@ -53,7 +138,7 @@ void main() {
             );
             expect(
               logged.where((line) => line.contains('SELECT ')),
-              hasLength(2),
+              hasLength(3), // 主记录、标签关联、部分出库事件各一次
             );
           }
         } finally {

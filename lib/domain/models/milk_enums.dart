@@ -11,7 +11,15 @@ enum MilkStatus {
 
 enum PrintStatus { notPrinted, printing, printed, failed, needsUpdate }
 
-enum MilkAction { startThawing, checkOut, markExpired, discard, undoCheckOut }
+enum MilkAction {
+  startThawing,
+  checkOut,
+  markExpired,
+  discard,
+  undoCheckOut,
+  refrigerate,
+  partialCheckOut,
+}
 
 enum MilkStatusEventType {
   created,
@@ -20,6 +28,8 @@ enum MilkStatusEventType {
   checkOutUndone,
   expired,
   discarded,
+  refrigerated,
+  partiallyCheckedOut,
 }
 
 enum ExpiryRisk {
