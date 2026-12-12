@@ -378,6 +378,20 @@ class _ExpirySettingsDialogState extends State<_ExpirySettingsDialog> {
     super.dispose();
   }
 
+  bool _guideError = false;
+
+  Future<void> _openGuide() async {
+    if (_guideError) setState(() => _guideError = false);
+    try {
+      await const MethodChannel('cn.mengxw.breast_milk/system')
+          .invokeMethod<void>('openMilkStorageGuide');
+    } on PlatformException {
+      if (mounted) setState(() => _guideError = true);
+    } on MissingPluginException {
+      if (mounted) setState(() => _guideError = true);
+    }
+  }
+
   Widget _field(
     String label,
     String unit,
@@ -389,7 +403,15 @@ class _ExpirySettingsDialogState extends State<_ExpirySettingsDialog> {
       padding: const EdgeInsets.only(bottom: 16),
       child: TextFormField(
         controller: controller,
-        decoration: InputDecoration(labelText: label, suffixText: unit),
+        decoration: InputDecoration(
+          labelText: label,
+          suffixText: unit,
+          suffixIcon: IconButton(
+            tooltip: '在浏览器查看$label建议（美国疾控中心，英文）',
+            icon: const Icon(Icons.info_outline, size: 20),
+            onPressed: _openGuide,
+          ),
+        ),
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         validator: (text) {
@@ -418,6 +440,11 @@ class _ExpirySettingsDialogState extends State<_ExpirySettingsDialog> {
             _field('冷藏保质期', '天', _refrigerated, 365),
             _field('冷冻保质期', '个月', _frozen, 120),
             _field('冷冻最佳使用期', '个月', _bestUse, 120, bestUse: true),
+            if (_guideError)
+              Text(
+                '无法打开指南，请检查是否有可用的浏览器。',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             const Text('按入库时间计算；用于新入库及重新编辑的记录，已有记录保留原期限。'),
           ],
         ),

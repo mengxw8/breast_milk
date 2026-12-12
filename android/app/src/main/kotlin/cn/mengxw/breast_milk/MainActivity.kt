@@ -3,6 +3,8 @@ package cn.mengxw.breast_milk
 import android.os.Bundle
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import cn.mengxw.breast_milk.backup.BackupFileChannel
@@ -60,6 +62,14 @@ class MainActivity : FlutterFragmentActivity() {
             .setMethodCallHandler { call, result ->
                 if (call.method == "timezone") {
                     result.success(java.util.TimeZone.getDefault().id)
+                } else if (call.method == "openMilkStorageGuide") {
+                    val guide = Uri.parse("https://www.cdc.gov/breastfeeding/breast-milk-preparation-and-storage/handling-breastmilk.html")
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, guide))
+                        result.success(null)
+                    } catch (_: ActivityNotFoundException) {
+                        result.error("no_browser", "未找到可用浏览器", null)
+                    }
                 } else {
                     result.notImplemented()
                 }
