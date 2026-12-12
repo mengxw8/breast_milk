@@ -280,25 +280,21 @@ class _ScannerPageState extends ConsumerState<ScannerPage>
   }
 
   Future<void> _confirmCheckout(MilkRecord record) async {
-    final amount = await showCheckoutDialog(
-      context,
-      record,
-      allowPartial:
-          record.status == MilkStatus.refrigeratedInStock &&
-          record.amountMl > 1,
-    );
-    if (amount == null || !mounted) return;
-    final partial = amount < record.amountMl;
+    final choice = await showCheckoutDialog(context, record);
+    if (!mounted) return;
+    if (choice == null) {
+      setState(() => _message = '已取消操作');
+      return;
+    }
+    final amount = choice.amountMl;
     try {
       await ref
           .read(milkRepositoryProvider)
           .transition(
             TransitionMilkRecordCommand(
               id: record.id,
-              action: partial
-                  ? MilkAction.partialCheckOut
-                  : MilkAction.checkOut,
-              amountMl: partial ? amount : null,
+              action: choice.action,
+              amountMl: amount,
               expectedAmountMl: record.amountMl,
               occurredAtUtc: DateTime.now().toUtc(),
             ),
@@ -310,7 +306,9 @@ class _ScannerPageState extends ConsumerState<ScannerPage>
       if (mounted) {
         setState(() {
           _expiredAlert = false;
-          _message = partial
+          _message = choice.action == MilkAction.refrigerate
+              ? '已转冷藏 ${record.amountMl} mL · ${record.id}'
+              : amount != null
               ? '已出库 $amount mL，剩余 ${record.amountMl - amount} mL'
               : '已出库 ${record.id}';
         });
@@ -319,7 +317,9 @@ class _ScannerPageState extends ConsumerState<ScannerPage>
       if (mounted) {
         setState(() {
           _expiredAlert = error.code == 'milk_expired';
-          _message = _failureMessage(error.code);
+          _message = choice.action == MilkAction.refrigerate
+              ? (_expiredAlert ? '该袋已过期，不能转冷藏' : '转冷藏失败，请重新查询')
+              : _failureMessage(error.code);
         });
       }
     }

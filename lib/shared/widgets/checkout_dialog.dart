@@ -1,13 +1,25 @@
+import 'package:breast_milk/domain/models/milk_enums.dart';
 import 'package:breast_milk/domain/models/milk_record.dart';
 import 'package:flutter/material.dart';
 
-Future<int?> showCheckoutDialog(
+typedef CheckoutChoice = ({MilkAction action, int? amountMl});
+
+Future<CheckoutChoice?> showCheckoutDialog(
   BuildContext context,
-  MilkRecord record, {
-  bool allowPartial = false,
-}) {
+  MilkRecord record,
+) {
+  final allowPartial =
+      record.status == MilkStatus.refrigeratedInStock && record.amountMl > 1;
+  final canRefrigerate =
+      record.status == MilkStatus.frozenInStock ||
+      record.status == MilkStatus.thawing;
+  const CheckoutChoice full = (action: MilkAction.checkOut, amountMl: null);
+  const CheckoutChoice refrigerate = (
+    action: MilkAction.refrigerate,
+    amountMl: null,
+  );
   int? amount = allowPartial ? null : record.amountMl;
-  return showDialog<int>(
+  return showDialog<CheckoutChoice>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, refresh) {
@@ -15,7 +27,7 @@ Future<int?> showCheckoutDialog(
         final valid = value != null && value > 0 && value <= record.amountMl;
         return AlertDialog(
           scrollable: true,
-          title: Text(allowPartial ? '冷藏奶出库' : '确认整袋出库'),
+          title: Text(canRefrigerate ? '转冷藏或整袋出库' : '冷藏奶出库'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -41,14 +53,29 @@ Future<int?> showCheckoutDialog(
               onPressed: () => Navigator.pop(context),
               child: const Text('取消'),
             ),
+            if (canRefrigerate)
+              OutlinedButton(
+                onPressed: () => Navigator.pop(context, refrigerate),
+                child: const Text('转冷藏'),
+              ),
             if (allowPartial)
               TextButton(
-                onPressed: () => Navigator.pop(context, record.amountMl),
+                onPressed: () => Navigator.pop(context, full),
                 child: const Text('全部出库'),
               ),
             FilledButton(
-              onPressed: valid ? () => Navigator.pop(context, value) : null,
-              child: const Text('确认出库'),
+              onPressed: valid
+                  ? () => Navigator.pop<CheckoutChoice>(
+                      context,
+                      value == record.amountMl
+                          ? full
+                          : (
+                              action: MilkAction.partialCheckOut,
+                              amountMl: value,
+                            ),
+                    )
+                  : null,
+              child: Text(canRefrigerate ? '整袋出库' : '确认出库'),
             ),
           ],
         );

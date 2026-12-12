@@ -190,16 +190,10 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
         onAction: (action) async {
           int? amount;
           if (action == MilkAction.partialCheckOut) {
-            amount = await showCheckoutDialog(
-              context,
-              record,
-              allowPartial: true,
-            );
-            if (amount == null || !mounted || !sheetContext.mounted) return;
-            if (amount == record.amountMl) {
-              action = MilkAction.checkOut;
-              amount = null;
-            }
+            final choice = await showCheckoutDialog(context, record);
+            if (choice == null || !mounted || !sheetContext.mounted) return;
+            action = choice.action;
+            amount = choice.amountMl;
           }
           Navigator.pop(context);
           try {

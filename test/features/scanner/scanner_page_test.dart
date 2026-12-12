@@ -159,7 +159,7 @@ void main() {
     expect(saved?.status, MilkStatus.refrigeratedInStock);
   });
 
-  testWidgets('冷藏奶可选择全部出库或输入部分出库量', (tester) async {
+  testWidgets('扫码冷冻奶可转冷藏并保留全量，随后可部分出库', (tester) async {
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     final repository = DriftMilkRepository(database);
     final now = DateTime.now().toUtc();
@@ -168,7 +168,7 @@ void main() {
         storedAtUtc: now,
         timezoneOffsetMinutes: 0,
         amountMl: 120,
-        storageMode: MilkStorageMode.refrigerated,
+        storageMode: MilkStorageMode.frozen,
         createdAtUtc: now,
       ),
     );
@@ -189,17 +189,30 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    platform._barcodes.add(
+      BarcodeCapture(barcodes: [Barcode(rawValue: record.id)]),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('整袋出库'), findsOneWidget);
+    await tester.tap(find.text('转冷藏'));
+    await tester.pumpAndSettle();
+    final cold = (await repository.findById(record.id))!;
+    expect(cold.status, MilkStatus.refrigeratedInStock);
+    expect(cold.amountMl, 120);
+    expect(cold.checkedOutAtUtc, isNull);
     await tester.scrollUntilVisible(
       find.text('查询编号'),
       400,
       scrollable: find.byType(Scrollable).last,
     );
+    expect(find.textContaining('已转冷藏'), findsOneWidget);
     await tester.enterText(find.byType(TextField), record.id);
     await tester.tap(find.text('查询编号'));
     await tester.pumpAndSettle();
 
     expect(find.text('该袋已过期'), findsNothing);
     expect(find.text('全部出库'), findsOneWidget);
+    expect(find.text('转冷藏'), findsNothing);
     await tester.enterText(find.byType(TextField).last, '40');
     await tester.pumpAndSettle();
     expect(find.text('出库后剩余 80 mL'), findsOneWidget);
